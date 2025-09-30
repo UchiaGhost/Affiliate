@@ -1,0 +1,563 @@
+{
+  "name": "Facebook Affiliate Auto Post",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "affiliate-in",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-affiliate-in",
+      "name": "Webhook_Affiliate_In",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 300],
+      "webhookId": "affiliate-in"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Validiert und normalisiert Produktdaten\nconst input = $input.first().json;\n\n// Pflichtfelder validieren\nconst requiredFields = ['title', 'description', 'affiliate_url'];\nfor (const field of requiredFields) {\n  if (!input[field] || input[field].trim() === '') {\n    throw new Error(`Pflichtfeld fehlt: ${field}`);\n  }\n}\n\n// Datentypen normalisieren und Textlängen begrenzen\nconst normalized = {\n  title: input.title.substring(0, 200).trim(),\n  description: input.description.substring(0, 1000).trim(),\n  price: parseFloat(input.price) || 0,\n  currency: input.currency || 'EUR',\n  discount_percent: parseInt(input.discount_percent) || 0,\n  affiliate_url: input.affiliate_url.trim(),\n  image_url: input.image_url ? input.image_url.trim() : null,\n  brand: input.brand ? input.brand.substring(0, 100).trim() : null,\n  category: input.category ? input.category.substring(0, 50).trim() : null,\n  usp: Array.isArray(input.usp) ? input.usp.slice(0, 5).map(u => u.substring(0, 100).trim()) : [],\n  coupon_code: input.coupon_code ? input.coupon_code.trim() : null,\n  expires_at: input.expires_at || null,\n  updated_at: new Date().toISOString(),\n  key: Buffer.from(`${input.affiliate_url}|${input.title}`).toString('base64')\n};\n\nreturn [{ json: normalized }];"
+      },
+      "id": "validate-and-normalize",
+      "name": "Validate_And_Normalize",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "collection": "products",
+        "keyField": "key",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "title": "={{ $json.title }}",
+            "description": "={{ $json.description }}",
+            "price": "={{ $json.price }}",
+            "currency": "={{ $json.currency }}",
+            "discount_percent": "={{ $json.discount_percent }}",
+            "affiliate_url": "={{ $json.affiliate_url }}",
+            "image_url": "={{ $json.image_url }}",
+            "brand": "={{ $json.brand }}",
+            "category": "={{ $json.category }}",
+            "usp": "={{ $json.usp }}",
+            "coupon_code": "={{ $json.coupon_code }}",
+            "expires_at": "={{ $json.expires_at }}",
+            "updated_at": "={{ $json.updated_at }}",
+            "key": "={{ $json.key }}"
+          }
+        }
+      },
+      "id": "upsert-product",
+      "name": "Upsert_Product",
+      "type": "n8n-nodes-base.n8nDataStore",
+      "typeVersion": 1,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 8 * * *"
+            }
+          ]
+        },
+        "triggerAtStartup": false,
+        "options": {
+          "timezone": "Europe/Berlin"
+        }
+      },
+      "id": "cron-morning",
+      "name": "Cron_Morning",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1,
+      "position": [240, 120]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 12 * * *"
+            }
+          ]
+        },
+        "triggerAtStartup": false,
+        "options": {
+          "timezone": "Europe/Berlin"
+        }
+      },
+      "id": "cron-midday",
+      "name": "Cron_Midday",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1,
+      "position": [240, 180]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 19 * * *"
+            }
+          ]
+        },
+        "triggerAtStartup": false,
+        "options": {
+          "timezone": "Europe/Berlin"
+        }
+      },
+      "id": "cron-evening",
+      "name": "Cron_Evening",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1,
+      "position": [240, 240]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9-21/4 * * *"
+            }
+          ]
+        },
+        "triggerAtStartup": false,
+        "options": {
+          "timezone": "Europe/Berlin"
+        }
+      },
+      "id": "cron-randomwindow",
+      "name": "Cron_RandomWindow",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1,
+      "position": [240, 360]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Zufälliges Gate: nur ~30% der Läufe passieren durch\nconst shouldPass = Math.random() < 0.3;\n\nif (shouldPass) {\n  return [$input.first()];\n} else {\n  // Workflow stoppen\n  return [];\n}"
+      },
+      "id": "random-gate",
+      "name": "Random_Gate",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [460, 360]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "collection": "products",
+        "limit": 1,
+        "options": {
+          "sort": {
+            "updated_at": "desc"
+          }
+        }
+      },
+      "id": "fetch-latest-product",
+      "name": "Fetch_Latest_Product",
+      "type": "n8n-nodes-base.n8nDataStore",
+      "typeVersion": 1,
+      "position": [680, 180]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition1",
+              "leftValue": "={{ $json.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "noproductguard",
+      "name": "NoProductGuard",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [900, 180]
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {}
+      },
+      "id": "merge-ingestion-vs-schedule",
+      "name": "Merge_Ingestion_vs_Schedule",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "model": "gpt-4o-mini",
+        "options": {
+          "temperature": 0.7,
+          "maxTokens": 500
+        },
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "Du bist ein Performance-Copywriter. Erzeuge einen prägnanten Facebook-Post aus Produktdaten.\nAnforderungen:\n- Ton: seriös, klar, verkaufsstark, kein Spam.\n- Struktur: Hook (1 Zeile) → Nutzen/USPs (2–4 Bullets) → knappe Social-Proof-Andeutung → CTA mit Affiliate-Link.\n- Füge 5–8 relevante, nicht generische Hashtags hinzu (deutsch), ohne Sonderzeichen außer #.\n- Wenn coupon_code vorhanden: 1 Zeile \"Code: XYZ – gültig bis {expires_at (DE-Format)}\".\n- Max. 1.200 Zeichen gesamt.\nOutput: Nur finalen Posttext. Keine Erklärungen."
+            },
+            {
+              "role": "user",
+              "content": "={{ JSON.stringify($json, null, 2) }}"
+            }
+          ]
+        }
+      },
+      "id": "llm-generate-facebook-post",
+      "name": "LLM_Generate_Facebook_Post",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [1340, 300],
+      "credentials": {
+        "openAiApi": {
+          "id": "openai-api-key",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Erstellt Facebook API Payload\nconst product = $input.first().json;\nconst postText = $input.first().json.choices[0].message.content;\n\n// PAGE_ID aus Environment Variable holen\nconst pageId = $env.FB_PAGE_ID;\n\nconst payload = {\n  message: postText,\n  link: product.affiliate_url,\n  PAGE_ID: pageId\n};\n\n// Optional: Bild-Upload Flow (deaktiviert)\n// Wenn image_url vorhanden, könnte hier ein /photos Upload folgen\n// const mediaPayload = {\n//   url: product.image_url,\n//   published: false\n// };\n// Dann /feed mit attached_media: [{ media_fbid: mediaResponse.id }]\n\nreturn [{ json: payload }];"
+      },
+      "id": "build-facebook-payload",
+      "name": "Build_Facebook_Payload",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [1560, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://graph.facebook.com/v21.0/{{ $json.PAGE_ID }}/feed",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.FB_PAGE_ACCESS_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "message",
+              "value": "={{ $json.message }}"
+            },
+            {
+              "name": "link",
+              "value": "={{ $json.link }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "id": "facebook-publish",
+      "name": "Facebook_Publish",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1780, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition1",
+              "leftValue": "={{ $json.statusCode }}",
+              "rightValue": 300,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-post-failed",
+      "name": "If_Post_Failed",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [2000, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Logging bei erfolgreichem Post\nconst response = $input.first().json;\nconst postId = response.body.id;\nconst timestamp = new Date().toISOString();\n\nconsole.log(`✅ Facebook Post erfolgreich erstellt:`);\nconsole.log(`Post ID: ${postId}`);\nconsole.log(`Zeitstempel: ${timestamp}`);\nconsole.log(`URL: https://facebook.com/${postId}`);\n\nreturn [{ json: { status: 'success', postId, timestamp } }];"
+      },
+      "id": "log-success",
+      "name": "Log_Success",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [2220, 240]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Logging bei fehlgeschlagenem Post\nconst response = $input.first().json;\nconst statusCode = response.statusCode;\nconst error = response.body.error || 'Unbekannter Fehler';\n\nconsole.error(`❌ Facebook Post fehlgeschlagen:`);\nconsole.error(`Status Code: ${statusCode}`);\nconsole.error(`Fehler: ${JSON.stringify(error)}`);\n\n// Optional: Slack/Telegram Hook (auskommentiert)\n// const webhookUrl = 'https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK';\n// const slackPayload = {\n//   text: `Facebook Post fehlgeschlagen: ${error.message}`,\n//   channel: '#alerts'\n// };\n// await $http.request({ method: 'POST', url: webhookUrl, data: slackPayload });\n\nreturn [{ json: { status: 'failed', statusCode, error } }];"
+      },
+      "id": "log-fail",
+      "name": "Log_Fail",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [2220, 360]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Logging wenn kein Produkt im Store vorhanden\nconsole.warn('⚠️ Kein Produkt im Data Store gefunden - Posting übersprungen');\n\nreturn [{ json: { status: 'no_product', message: 'Kein Produkt verfügbar' } }];"
+      },
+      "id": "log-noproduct",
+      "name": "Log_NoProduct",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [1120, 120]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"status\": \"ok\" } }}"
+      },
+      "id": "webhook-response",
+      "name": "Webhook_Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [900, 300]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook_Affiliate_In": {
+      "main": [
+        [
+          {
+            "node": "Validate_And_Normalize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate_And_Normalize": {
+      "main": [
+        [
+          {
+            "node": "Upsert_Product",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert_Product": {
+      "main": [
+        [
+          {
+            "node": "Merge_Ingestion_vs_Schedule",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Webhook_Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cron_Morning": {
+      "main": [
+        [
+          {
+            "node": "Fetch_Latest_Product",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cron_Midday": {
+      "main": [
+        [
+          {
+            "node": "Fetch_Latest_Product",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cron_Evening": {
+      "main": [
+        [
+          {
+            "node": "Fetch_Latest_Product",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cron_RandomWindow": {
+      "main": [
+        [
+          {
+            "node": "Random_Gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Random_Gate": {
+      "main": [
+        [
+          {
+            "node": "Fetch_Latest_Product",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch_Latest_Product": {
+      "main": [
+        [
+          {
+            "node": "NoProductGuard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "NoProductGuard": {
+      "main": [
+        [
+          {
+            "node": "Log_NoProduct",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Merge_Ingestion_vs_Schedule",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge_Ingestion_vs_Schedule": {
+      "main": [
+        [
+          {
+            "node": "LLM_Generate_Facebook_Post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LLM_Generate_Facebook_Post": {
+      "main": [
+        [
+          {
+            "node": "Build_Facebook_Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build_Facebook_Payload": {
+      "main": [
+        [
+          {
+            "node": "Facebook_Publish",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Facebook_Publish": {
+      "main": [
+        [
+          {
+            "node": "If_Post_Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If_Post_Failed": {
+      "main": [
+        [
+          {
+            "node": "Log_Success",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log_Fail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "affiliate-fb-auto-post"
+  },
+  "id": "affiliate-fb-auto-post",
+  "tags": []
+}
